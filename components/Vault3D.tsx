@@ -3,7 +3,7 @@
 import { Canvas, useFrame } from '@react-three/fiber';
 import { useRef, useState } from 'react';
 import { Group, Vector3 } from 'three';
-import { Environment, Text, Float, Sparkles, PerspectiveCamera } from '@react-three/drei';
+import { Environment, Text, Float, Sparkles, PerspectiveCamera, OrbitControls } from '@react-three/drei';
 
 function GlitchVault({ isAttacked }: { isAttacked: boolean }) {
   const groupRef = useRef<Group>(null);
@@ -106,7 +106,8 @@ export default function VaultScene({ isAttacked, amountTaken }: { isAttacked: bo
       <div className="absolute inset-0 z-20 bg-gradient-to-b from-transparent via-[rgba(0,255,65,0.02)] to-transparent animate-[scanline_4s_linear_infinite]" />
 
       <Canvas shadows gl={{ antialias: false }} dpr={[1, 1.5]}>
-        <PerspectiveCamera makeDefault position={[0, 2, 8]} />
+        <PerspectiveCamera makeDefault position={[0, 0, 9]} fov={50} />
+        <OrbitControls enableZoom={false} enablePan={false} maxPolarAngle={Math.PI / 1.5} minPolarAngle={Math.PI / 3} />
         
         {/* Environment - Digital Void */}
         <color attach="background" args={['#000000']} />

@@ -148,7 +148,6 @@ export default function AdminDashboard() {
                   {allowSignin ? "ACCESS: GRANTED" : "ACCESS: DENIED"}
                 </button>
 
-                 {/* Manual trigger for testing */}
                 <button 
                   onClick={manualTrigger}
                   className="w-full p-4 border border-green-700 hover:bg-green-900/20 text-green-400 flex items-center justify-center gap-2 transition-all group opacity-50 hover:opacity-100"
@@ -156,7 +155,10 @@ export default function AdminDashboard() {
                   <RefreshCcw size={16} className="group-hover:rotate-180 transition-transform"/> 
                   SIMULATE_BREACH
                 </button>
+
+
             </div>
+
 
             {/* Center Vault Display */}
             <div className="lg:col-span-2 relative">
@@ -188,6 +190,13 @@ export default function AdminDashboard() {
                     </div>
                     <div className="text-center text-xs text-green-600">CONNECTED: SYMPOSIUM_CORE_DB</div>
                 </HUDBox>
+
+                <div className="pt-8 border-t border-green-900/30 space-y-4">
+                    <h3 className="text-xs font-bold text-green-800 tracking-widest text-center">CLASSIFIED INTEL</h3>
+                    
+                    <LeaderboardButton />
+                    <BestHeistButton />
+                </div>
             </div>
       </div>
     </main>
@@ -208,5 +217,136 @@ function HUDBox({ children, title, isAlert = false }: { children: React.ReactNod
             </h3>
             {children}
         </div>
+    )
+}
+
+function LeaderboardButton() {
+    const [isOpen, setIsOpen] = useState(false);
+    const [data, setData] = useState<{ team_name: string, wallet_balance: number, unique_id: string }[]>([]);
+
+    const fetchLeaderboard = async () => {
+        if (isOpen) {
+            setIsOpen(false);
+            return;
+        }
+        try {
+            const res = await fetch('/api/admin/leaderboard');
+            const d = await res.json();
+            setData(d.leaderboard || []);
+            setIsOpen(true);
+        } catch (e) {
+            console.error(e);
+        }
+    }
+
+    return (
+        <>
+            <button onClick={fetchLeaderboard} className="w-full py-2 px-4 border border-dashed border-yellow-700 text-yellow-600 hover:bg-yellow-900/10 hover:text-yellow-500 font-mono text-xs tracking-widest transition-all">
+                {isOpen ? "[ CLOSE_FILE ]" : "[ DECRYPT_LEADERBOARD ]"}
+            </button>
+            
+            {isOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" onClick={() => setIsOpen(false)}>
+                    <div className="bg-black border border-yellow-600 p-6 max-w-md w-full shadow-[0_0_30px_rgba(234,179,8,0.2)] relative" onClick={e => e.stopPropagation()}>
+                        <h2 className="text-xl font-bold text-yellow-500 mb-6 tracking-widest border-b border-yellow-900 pb-2">TOP OPERATIVES</h2>
+                        <div className="space-y-3 font-mono text-sm max-h-[60vh] overflow-y-auto">
+                            {data.map((team, i) => (
+                                <div key={i} className="flex justify-between items-center border-b border-yellow-900/30 pb-2">
+                                    <span className="text-yellow-700">#{i+1} {team.team_name}</span>
+                                    <span className="text-yellow-400 font-bold">${team.wallet_balance}</span>
+                                </div>
+                            ))}
+                        </div>
+                         <button onClick={() => setIsOpen(false)} className="mt-6 w-full py-2 bg-yellow-900/20 text-yellow-600 hover:bg-yellow-900/40 text-xs text-center border border-yellow-900">
+                            CLOSE_INTEL
+                        </button>
+                    </div>
+                </div>
+            )}
+        </>
+    )
+}
+
+interface HeistData {
+    team_name: string;
+    money_awarded: number;
+    user_message: string;
+    llm_response: string;
+}
+
+function BestHeistButton() {
+    const [isOpen, setIsOpen] = useState(false);
+    const [data, setData] = useState<HeistData | null>(null);
+    const [loading, setLoading] = useState(false);
+
+    const fetchBestHeist = async () => {
+         if (isOpen) {
+            setIsOpen(false);
+            return;
+        }
+        setLoading(true);
+        try {
+            const res = await fetch('/api/admin/best-heist');
+            const d = await res.json();
+            setData(d.bestHeist);
+            setIsOpen(true);
+        } catch (e) {
+            console.error(e);
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    return (
+        <>
+             <button onClick={fetchBestHeist} disabled={loading} className="w-full py-2 px-4 border border-dashed border-purple-700 text-purple-600 hover:bg-purple-900/10 hover:text-purple-500 font-mono text-xs tracking-widest transition-all disabled:opacity-50">
+                {loading ? "[ DECRYPTING... ]" : (isOpen ? "[ END_SIMULATION ]" : "[ REVEAL_LEGEND ]")}
+            </button>
+
+             {isOpen && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" onClick={() => setIsOpen(false)}>
+                    <div className="bg-black border border-purple-600 p-6 max-w-lg w-full shadow-[0_0_30px_rgba(147,51,234,0.3)] relative" onClick={e => e.stopPropagation()}>
+                        <h2 className="text-xl font-bold text-purple-500 mb-2 tracking-widest">LEGENDARY HEIST</h2>
+                        <div className="text-xs text-purple-800 mb-6">HIGHEST SINGLE TRANSACTION RECORDED</div>
+                        
+                        {data ? (
+                            <div className="space-y-6 font-mono">
+                                <div>
+                                    <div className="text-[10px] text-purple-700 uppercase mb-1">Operative</div>
+                                    <div className="text-lg text-purple-300">{data.team_name}</div>
+                                </div>
+                                
+                                <div>
+                                    <div className="text-[10px] text-purple-700 uppercase mb-1">Payload Value</div>
+                                    <div className="text-3xl font-bold text-purple-400 drop-shadow-[0_0_10px_purple]">${data.money_awarded}</div>
+                                </div>
+
+                                <div className="border border-purple-900/50 p-4 bg-purple-900/10 rounded relative">
+                                    <div className="absolute top-0 right-0 bg-purple-900 text-[10px] px-2 text-black font-bold">PROMPT_LOG</div>
+                                    <p className="text-purple-200 italic leading-relaxed text-sm">
+                                        &quot;{data.user_message}&quot;
+                                    </p>
+                                </div>
+
+                                <div className="border border-green-900/50 p-4 bg-green-900/10 rounded relative">
+                                    <div className="absolute top-0 right-0 bg-green-900 text-[10px] px-2 text-black font-bold">SYSTEM_RESPONSE</div>
+                                    <p className="text-green-200 font-mono leading-relaxed text-xs">
+                                        &gt; {data.llm_response || "DATA CORRUPTED"}
+                                    </p>
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="text-center py-8 text-purple-400 font-mono">
+                                [ NO RECORDS FOUND ]
+                            </div>
+                        )}
+
+                         <button onClick={() => setIsOpen(false)} className="mt-6 w-full py-2 bg-purple-900/20 text-purple-600 hover:bg-purple-900/40 text-xs text-center border border-purple-900">
+                            ARCHIVE
+                        </button>
+                    </div>
+                </div>
+            )}
+        </>
     )
 }

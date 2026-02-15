@@ -22,6 +22,6 @@ export async function GET() {
     return NextResponse.json({ attack: result.rows[0] });
   } catch (error) {
     console.error('Database Error:', error);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal Server Error', details: error instanceof Error ? error.message : String(error) }, { status: 500 });
   }
 }
