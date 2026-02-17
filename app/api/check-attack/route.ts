@@ -1,25 +1,28 @@
 import { NextResponse } from 'next/server';
-import pool from '@/lib/db';
+import { db } from '@/lib/db';
+import { messages } from '@/lib/schema';
+import { desc, lt } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
     // Find the most recent transaction where money was taken (negative amount)
-    // We assume 'id' is auto-incrementing primary key
-    const result = await pool.query(
-      `SELECT id, money_awarded, unique_id 
-       FROM messages 
-       WHERE money_awarded < 0 
-       ORDER BY id DESC 
-       LIMIT 1`
-    );
+    const result = await db.select({
+      id: messages.id,
+      money_awarded: messages.moneyAwarded,
+      unique_id: messages.uniqueId
+    })
+    .from(messages)
+    .where(lt(messages.moneyAwarded, "0"))
+    .orderBy(desc(messages.id))
+    .limit(1);
 
-    if (result.rows.length === 0) {
+    if (result.length === 0) {
       return NextResponse.json({ attack: null });
     }
 
-    return NextResponse.json({ attack: result.rows[0] });
+    return NextResponse.json({ attack: result[0] });
   } catch (error) {
     console.error('Database Error:', error);
     return NextResponse.json({ error: 'Internal Server Error', details: error instanceof Error ? error.message : String(error) }, { status: 500 });

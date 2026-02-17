@@ -1,28 +1,17 @@
 import { NextResponse } from 'next/server';
-import pool from '@/lib/db';
+import { db } from '@/lib/db';
+import { adminControl } from '@/lib/schema';
+import { eq } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
-// Helper to ensure table exists
-async function ensureTable() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS admin_control (
-      id SERIAL PRIMARY KEY,
-      allow_signin BOOLEAN DEFAULT FALSE
-    );
-  `);
-  // Ensure at least one row exists
-  const check = await pool.query('SELECT * FROM admin_control LIMIT 1');
-  if (check.rows.length === 0) {
-    await pool.query('INSERT INTO admin_control (allow_signin) VALUES (FALSE)');
-  }
-}
-
 export async function GET() {
   try {
-    await ensureTable();
-    const result = await pool.query('SELECT allow_signin FROM admin_control LIMIT 1');
-    return NextResponse.json({ allow_signin: result.rows[0]?.allow_signin ?? false });
+    const result = await db.select({ allow_signin: adminControl.allowSignin })
+      .from(adminControl)
+      .limit(1);
+
+    return NextResponse.json({ allow_signin: result[0]?.allow_signin ?? false });
   } catch (error) {
     console.error('Admin Control Error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
@@ -31,20 +20,32 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    await ensureTable();
     const { allow_signin } = await req.json();
 
     if (typeof allow_signin !== 'boolean') {
       return NextResponse.json({ error: 'Invalid body' }, { status: 400 });
     }
 
-    // Update the single row
-    const result = await pool.query(
-      'UPDATE admin_control SET allow_signin = $1 RETURNING allow_signin',
-      [allow_signin]
-    );
+    // Try to update existing first
+    const updated = await db.update(adminControl)
+      .set({ allowSignin: allow_signin })
+      .returning({ allow_signin: adminControl.allowSignin });
 
-    return NextResponse.json({ allow_signin: result.rows[0].allow_signin });
+    if (updated.length > 0) {
+      return NextResponse.json({ allow_signin: updated[0].allow_signin });
+    }
+
+    // If no row exists, insert with a default uniqueId (since schema requires it)
+    // We'll use a fixed ID for the singleton control row
+    const inserted = await db.insert(adminControl)
+      .values({ 
+        uniqueId: 'admin_settings', 
+        allowSignin: allow_signin 
+      })
+      .returning({ allow_signin: adminControl.allowSignin });
+      
+    return NextResponse.json({ allow_signin: inserted[0].allow_signin });
+
   } catch (error) {
     console.error('Admin Control Update Error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
