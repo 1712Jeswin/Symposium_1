@@ -77,3 +77,11 @@ body::before {
   color: var(--cyber-red);
   text-shadow: 0 0 8px var(--cyber-red);
 }
+
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}

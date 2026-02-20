@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { participants } from '@/lib/schema';
+import { users } from '@/lib/schema';
 import { desc } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
@@ -8,12 +8,12 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   try {
     const result = await db.select({
-      team_name: participants.teamName,
-      wallet_balance: participants.walletBalance,
-      unique_id: participants.uniqueId
+      team_name: users.teamName,
+      wallet_balance: users.walletBalance,
+      unique_id: users.uniqueId
     })
-    .from(participants)
-    .orderBy(desc(participants.walletBalance))
+    .from(users)
+    .orderBy(desc(users.walletBalance))
     .limit(10);
     
     return NextResponse.json({ leaderboard: result });

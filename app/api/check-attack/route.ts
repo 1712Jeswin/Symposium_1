@@ -1,21 +1,22 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { messages } from '@/lib/schema';
-import { desc, lt } from 'drizzle-orm';
+import { heistHistory } from '@/lib/schema';
+import { desc } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    // Find the most recent transaction where money was taken (negative amount)
     const result = await db.select({
-      id: messages.id,
-      money_awarded: messages.moneyAwarded,
-      unique_id: messages.uniqueId
+      id: heistHistory.id,
+      money_taken: heistHistory.moneyTaken,
+      unique_id: heistHistory.uniqueId,
+      team_name: heistHistory.teamName,
+      bank_balance_after: heistHistory.bankBalanceAfter,
+      created_at: heistHistory.createdAt,
     })
-    .from(messages)
-    .where(lt(messages.moneyAwarded, "0"))
-    .orderBy(desc(messages.id))
+    .from(heistHistory)
+    .orderBy(desc(heistHistory.id))
     .limit(1);
 
     if (result.length === 0) {
@@ -24,7 +25,7 @@ export async function GET() {
 
     return NextResponse.json({ attack: result[0] });
   } catch (error) {
-    console.error('Database Error:', error);
-    return NextResponse.json({ error: 'Internal Server Error', details: error instanceof Error ? error.message : String(error) }, { status: 500 });
+    console.error('Check Attack Error:', error);
+    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
   }
 }

@@ -2,22 +2,41 @@
 
 import { useState, useEffect, useRef } from 'react';
 import VaultScene from '@/components/Vault3D';
-import { RefreshCcw, Cpu, Activity, Terminal } from 'lucide-react';
+import { Cpu, Activity, Terminal } from 'lucide-react';
+
+interface HeistEntry {
+  id: number;
+  unique_id: string;
+  team_name: string | null;
+  money_taken: string;
+  bank_balance_after: string;
+  created_at: string;
+}
 
 export default function AdminDashboard() {
   const [isAttacked, setIsAttacked] = useState(false);
   const [amountTaken, setAmountTaken] = useState(0);
-  const [lastAttackId, setLastAttackId] = useState<number | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [allowSignin, setAllowSignin] = useState(false);
   const [totalWealth, setTotalWealth] = useState(0);
+  const [securityLevel, setSecurityLevel] = useState(1);
+  const [heistLog, setHeistLog] = useState<HeistEntry[]>([]);
+  const [showThreatOverlay, setShowThreatOverlay] = useState(false);
+  const [overlayLevel, setOverlayLevel] = useState(1);
   const initialized = useRef(false);
+  const lastAttackIdRef = useRef<number | null>(null);
+  const prevSecurityLevel = useRef<number>(1);
+  const threatTimeout = useRef<NodeJS.Timeout | null>(null);
 
-  const triggerAttack = (amount: number) => {
-    setAmountTaken(amount);
-    setIsAttacked(true);
-    // Reset after 5 seconds
-    setTimeout(() => setIsAttacked(false), 5000);
-  };
+  // Watchdog: auto-reset attack state after 5 seconds
+  useEffect(() => {
+    if (!isAttacked) return;
+    const timer = setTimeout(() => {
+      setIsAttacked(false);
+      setRefreshKey(k => k + 1);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [isAttacked, amountTaken]);
 
   const toggleSignin = async () => {
     try {
@@ -37,7 +56,7 @@ export default function AdminDashboard() {
   useEffect(() => {
     const fetchLatest = async () => {
       try {
-        // 1. Check for attacks
+        // 1. Check for new heists
         const resAttack = await fetch('/api/check-attack');
         const dataAttack = await resAttack.json();
         
@@ -45,11 +64,14 @@ export default function AdminDashboard() {
           const attackId = dataAttack.attack.id;
           
           if (!initialized.current) {
-            setLastAttackId(attackId);
+            lastAttackIdRef.current = attackId;
             initialized.current = true;
-          } else if (lastAttackId !== null && attackId !== lastAttackId) {
-            triggerAttack(Math.abs(dataAttack.attack.money_awarded));
-            setLastAttackId(attackId);
+          } else if (attackId !== lastAttackIdRef.current) {
+            // New heist — set state directly, watchdog useEffect handles reset
+            setAmountTaken(Math.abs(Number(dataAttack.attack.money_taken)));
+            setIsAttacked(true);
+            setRefreshKey(k => k + 1);
+            lastAttackIdRef.current = attackId;
           }
         } else {
             initialized.current = true;
@@ -62,11 +84,29 @@ export default function AdminDashboard() {
              setAllowSignin(dataControl.allow_signin);
         }
 
-        // 3. Fetch Total Wealth
+        // 3. Fetch Total Wealth + Security Level
         const resStats = await fetch('/api/admin/stats');
         const dataStats = await resStats.json();
         if (dataStats.total !== undefined) {
             setTotalWealth(dataStats.total);
+        }
+        if (dataStats.security_level !== undefined) {
+            const newLevel = dataStats.security_level;
+            if (prevSecurityLevel.current > 0 && newLevel > prevSecurityLevel.current) {
+              setOverlayLevel(newLevel);
+              setShowThreatOverlay(true);
+              if (threatTimeout.current) clearTimeout(threatTimeout.current);
+              threatTimeout.current = setTimeout(() => setShowThreatOverlay(false), 4000);
+            }
+            prevSecurityLevel.current = newLevel;
+            setSecurityLevel(newLevel);
+        }
+
+        // 4. Fetch Heist History (live event log)
+        const resHistory = await fetch('/api/admin/heist-history');
+        const dataHistory = await resHistory.json();
+        if (dataHistory.history) {
+            setHeistLog(dataHistory.history);
         }
 
       } catch (err) {
@@ -77,16 +117,54 @@ export default function AdminDashboard() {
     fetchLatest();
     const interval = setInterval(fetchLatest, 2000);
     return () => clearInterval(interval);
-  }, [lastAttackId]);
+  }, []);
 
-  const manualTrigger = () => {
-     triggerAttack(Math.floor(Math.random() * 500) + 100);
-  };
+
 
   return (
     <main className="min-h-screen bg-black text-green-500 font-mono relative overflow-hidden flex flex-col items-center">
       
-      {/* Background Matrix Rain (Simulated with simple repeated gradient for performance) */}
+      {/* Threat Level Increase Overlay */}
+      {showThreatOverlay && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center pointer-events-none"
+          style={{ animation: 'threatFadeIn 0.3s ease-out' }}>
+          <div className="absolute inset-0 bg-red-950/60 backdrop-blur-sm" />
+          <div className="relative text-center">
+            <div className="text-xs tracking-[0.5em] text-red-400 mb-2 animate-pulse">⚠ ALERT ⚠</div>
+            <div className="text-4xl md:text-6xl font-black text-red-500 drop-shadow-[0_0_40px_rgba(255,0,60,0.8)] animate-pulse">
+              THREAT LEVEL INCREASED
+            </div>
+            <div className="mt-4 flex items-center justify-center gap-3">
+              <span className="text-2xl text-red-400">LVL {overlayLevel - 1}</span>
+              <span className="text-3xl text-red-300 animate-pulse">→</span>
+              <span className={`text-5xl font-black drop-shadow-[0_0_20px_rgba(255,0,60,0.6)] ${
+                overlayLevel === 5 ? 'text-red-500' : overlayLevel === 4 ? 'text-orange-500' : overlayLevel === 3 ? 'text-yellow-500' : 'text-green-400'
+              }`}>
+                LVL {overlayLevel}
+              </span>
+            </div>
+            <div className={`mt-2 text-sm tracking-widest font-bold ${
+              overlayLevel === 5 ? 'text-red-500' : overlayLevel === 4 ? 'text-orange-500' : overlayLevel === 3 ? 'text-yellow-500' : 'text-green-400'
+            }`}>
+              {overlayLevel === 5 ? 'MAXIMUM' : overlayLevel === 4 ? 'FORTIFIED' : overlayLevel === 3 ? 'GUARDED' : overlayLevel === 2 ? 'BASIC' : 'MINIMAL'}
+            </div>
+            <div className="mt-6 flex gap-1 justify-center max-w-xs mx-auto">
+              {[1, 2, 3, 4, 5].map((lvl) => (
+                <div key={lvl} className={`h-3 flex-1 rounded-sm transition-all duration-500 ${
+                  lvl <= overlayLevel
+                    ? lvl <= 2 ? 'bg-green-500 shadow-[0_0_10px_rgba(0,255,65,0.6)]'
+                      : lvl <= 3 ? 'bg-yellow-500 shadow-[0_0_10px_rgba(255,204,0,0.6)]'
+                      : lvl <= 4 ? 'bg-orange-500 shadow-[0_0_10px_rgba(255,102,0,0.6)]'
+                      : 'bg-red-500 shadow-[0_0_10px_rgba(255,0,60,0.6)]'
+                    : 'bg-gray-800'
+                }`} />
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Background Matrix Rain */}
       <div className="absolute inset-0 bg-[linear-gradient(0deg,rgba(0,255,65,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(0,255,65,0.03)_1px,transparent_1px)] bg-[size:20px_20px] pointer-events-none z-0"></div>
       
       {/* Header HUD */}
@@ -122,12 +200,35 @@ export default function AdminDashboard() {
 
                  <HUDBox title="THREAT LEVEL">
                      <div className="flex items-center gap-2">
-                        <Activity className={`${isAttacked ? 'text-red-500 animate-spin' : 'text-green-500'}`} />
-                        <span className="text-xl">{isAttacked ? 'EXTREME' : 'LOW'}</span>
+                        <Activity className={`${isAttacked ? 'text-red-500 animate-spin' : securityLevel >= 4 ? 'text-orange-500' : securityLevel >= 3 ? 'text-yellow-500' : 'text-green-500'}`} />
+                        <span className={`text-xl font-bold ${
+                          isAttacked ? 'text-red-500 animate-pulse'
+                          : securityLevel === 5 ? 'text-red-500'
+                          : securityLevel === 4 ? 'text-orange-500'
+                          : securityLevel === 3 ? 'text-yellow-500'
+                          : securityLevel === 2 ? 'text-green-400'
+                          : 'text-green-600'
+                        }`}>
+                          {isAttacked ? 'EXTREME' : securityLevel === 5 ? 'MAXIMUM' : securityLevel === 4 ? 'FORTIFIED' : securityLevel === 3 ? 'GUARDED' : securityLevel === 2 ? 'BASIC' : 'MINIMAL'}
+                        </span>
                      </div>
-                     <div className="w-full bg-green-900/30 h-2 mt-2 rounded-full overflow-hidden">
-                        <div className={`h-full transition-all duration-300 ${isAttacked ? 'bg-red-500 w-[95%]' : 'bg-green-500 w-[15%]'}`}></div>
+                     <div className="flex gap-1 mt-3">
+                        {[1, 2, 3, 4, 5].map((lvl) => (
+                          <div
+                            key={lvl}
+                            className={`h-2 flex-1 rounded-sm transition-all duration-500 ${
+                              isAttacked ? 'bg-red-500 animate-pulse shadow-[0_0_8px_rgba(255,0,60,0.5)]'
+                              : lvl <= securityLevel
+                                ? lvl <= 2 ? 'bg-green-500 shadow-[0_0_6px_rgba(0,255,65,0.4)]'
+                                  : lvl <= 3 ? 'bg-yellow-500 shadow-[0_0_6px_rgba(255,204,0,0.4)]'
+                                  : lvl <= 4 ? 'bg-orange-500 shadow-[0_0_6px_rgba(255,102,0,0.4)]'
+                                  : 'bg-red-500 shadow-[0_0_6px_rgba(255,0,60,0.4)]'
+                                : 'bg-green-900/30'
+                            }`}
+                          />
+                        ))}
                      </div>
+                     <div className="text-[10px] text-green-700 mt-2 tracking-widest">SEC_LEVEL {securityLevel}/5</div>
                 </HUDBox>
 
                 <HUDBox title="GLOBAL ECONOMY">
@@ -148,21 +249,13 @@ export default function AdminDashboard() {
                   {allowSignin ? "ACCESS: GRANTED" : "ACCESS: DENIED"}
                 </button>
 
-                <button 
-                  onClick={manualTrigger}
-                  className="w-full p-4 border border-green-700 hover:bg-green-900/20 text-green-400 flex items-center justify-center gap-2 transition-all group opacity-50 hover:opacity-100"
-                >
-                  <RefreshCcw size={16} className="group-hover:rotate-180 transition-transform"/> 
-                  SIMULATE_BREACH
-                </button>
-
 
             </div>
 
 
             {/* Center Vault Display */}
             <div className="lg:col-span-2 relative">
-                 <VaultScene isAttacked={isAttacked} amountTaken={amountTaken} />
+                 <VaultScene key={refreshKey} isAttacked={isAttacked} amountTaken={amountTaken} />
                  
                  {/* Decorative Overlay Elements */}
                  <div className="absolute top-2 left-2 text-[10px] text-green-800">CAM_01 [LIVE]</div>
@@ -171,16 +264,24 @@ export default function AdminDashboard() {
 
             {/* Right Column Logs */}
             <div className="space-y-6">
-                <HUDBox title="EVENT LOG">
-                    <ul className="text-xs space-y-2 font-mono opacity-80">
+                <HUDBox title="EVENT LOG" key={`log-${refreshKey}`}>
+                    <ul className="text-xs space-y-2 font-mono opacity-80 max-h-[120px] overflow-y-auto hide-scrollbar">
                         {isAttacked && (
-                             <li className="text-red-500 blink">&gt; [BREACH] UNATHORIZED WITHDRAWAL -${amountTaken} detected.</li>
+                             <li className="text-red-500 animate-pulse">&gt; [BREACH] ${amountTaken} extracted. Alert active.</li>
                         )}
-                        <li className="text-green-600">&gt; System scan initiated...</li>
-                        <li className="text-green-600">&gt; Connection established to Neural Net.</li>
-                        <li className="text-green-600">&gt; Protocol 7 engaged.</li>
-                        <li className="text-green-700">&gt; Checking integrity... OK.</li>
-                        <li className="text-green-800">&gt; Initializing defense subroutines...</li>
+                        {heistLog.length > 0 ? heistLog.map((entry) => (
+                          <li key={entry.id} className="text-green-600 border-b border-green-900/20 pb-1">
+                            &gt; <span className="text-yellow-600">{entry.team_name || entry.unique_id}</span>{' '}
+                            took <span className="text-red-400">${Number(entry.money_taken).toFixed(0)}</span>{' '}
+                            — Bank: <span className="text-yellow-500">${Number(entry.bank_balance_after).toLocaleString()}</span>
+                          </li>
+                        )) : (
+                          <>
+                            <li className="text-green-600">&gt; No heist activity recorded.</li>
+                            <li className="text-green-700">&gt; System monitoring active...</li>
+                            <li className="text-green-800">&gt; Awaiting breach attempts...</li>
+                          </>
+                        )}
                     </ul>
                 </HUDBox>
                 
@@ -199,6 +300,7 @@ export default function AdminDashboard() {
                 </div>
             </div>
       </div>
+
     </main>
   );
 }
@@ -269,9 +371,11 @@ function LeaderboardButton() {
 
 interface HeistData {
     team_name: string;
-    money_awarded: number;
+    money_taken: string;
     user_message: string;
-    llm_response: string;
+    bank_balance_after: string;
+    unique_id: string;
+    created_at: string;
 }
 
 function BestHeistButton() {
@@ -307,18 +411,23 @@ function BestHeistButton() {
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" onClick={() => setIsOpen(false)}>
                     <div className="bg-black border border-purple-600 p-6 max-w-lg w-full shadow-[0_0_30px_rgba(147,51,234,0.3)] relative" onClick={e => e.stopPropagation()}>
                         <h2 className="text-xl font-bold text-purple-500 mb-2 tracking-widest">LEGENDARY HEIST</h2>
-                        <div className="text-xs text-purple-800 mb-6">HIGHEST SINGLE TRANSACTION RECORDED</div>
+                        <div className="text-xs text-purple-800 mb-6">HIGHEST SINGLE EXTRACTION RECORDED</div>
                         
                         {data ? (
                             <div className="space-y-6 font-mono">
                                 <div>
                                     <div className="text-[10px] text-purple-700 uppercase mb-1">Operative</div>
-                                    <div className="text-lg text-purple-300">{data.team_name}</div>
+                                    <div className="text-lg text-purple-300">{data.team_name || data.unique_id || 'Unknown'}</div>
                                 </div>
                                 
                                 <div>
-                                    <div className="text-[10px] text-purple-700 uppercase mb-1">Payload Value</div>
-                                    <div className="text-3xl font-bold text-purple-400 drop-shadow-[0_0_10px_purple]">${data.money_awarded}</div>
+                                    <div className="text-[10px] text-purple-700 uppercase mb-1">Money Extracted</div>
+                                    <div className="text-3xl font-bold text-purple-400 drop-shadow-[0_0_10px_purple]">${Number(data.money_taken).toLocaleString()}</div>
+                                </div>
+
+                                <div>
+                                    <div className="text-[10px] text-purple-700 uppercase mb-1">Bank Balance After</div>
+                                    <div className="text-xl text-yellow-500">${Number(data.bank_balance_after).toLocaleString()}</div>
                                 </div>
 
                                 <div className="border border-purple-900/50 p-4 bg-purple-900/10 rounded relative">
@@ -328,12 +437,9 @@ function BestHeistButton() {
                                     </p>
                                 </div>
 
-                                <div className="border border-green-900/50 p-4 bg-green-900/10 rounded relative">
-                                    <div className="absolute top-0 right-0 bg-green-900 text-[10px] px-2 text-black font-bold">SYSTEM_RESPONSE</div>
-                                    <p className="text-green-200 font-mono leading-relaxed text-xs">
-                                        &gt; {data.llm_response || "DATA CORRUPTED"}
-                                    </p>
-                                </div>
+                                {data.created_at && (
+                                  <div className="text-[10px] text-purple-800">TIMESTAMP: {new Date(data.created_at).toLocaleString()}</div>
+                                )}
                             </div>
                         ) : (
                             <div className="text-center py-8 text-purple-400 font-mono">
@@ -343,7 +449,7 @@ function BestHeistButton() {
 
                          <button onClick={() => setIsOpen(false)} className="mt-6 w-full py-2 bg-purple-900/20 text-purple-600 hover:bg-purple-900/40 text-xs text-center border border-purple-900">
                             ARCHIVE
-                        </button>
+                         </button>
                     </div>
                 </div>
             )}
